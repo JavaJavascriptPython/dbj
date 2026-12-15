@@ -1,0 +1,518 @@
+{
+  "info": {
+    "name": "dashboard-mock (Angular SSO flow)",
+    "description": "Run with the mock backend on port 8090. Use the Collection Runner to run all requests in order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base",
+      "value": "http://localhost:8090"
+    },
+    {
+      "key": "code",
+      "value": ""
+    },
+    {
+      "key": "xsrf",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Get code for bilal (stands in for SDM)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json();",
+              "pm.test('code is 43 URL-safe characters', () => pm.expect(j.code).to.match(/^[A-Za-z0-9_-]{43}$/));",
+              "pm.collectionVariables.set('code', j.code);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base}}/dev/code?user=bilal",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "dev",
+            "code"
+          ],
+          "query": [
+            {
+              "key": "user",
+              "value": "bilal"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "2. Exchange code -> session cookies",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 and user returned', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().username).to.be.a('string'); });",
+              "pm.test('CORS: allowed origin is the Angular origin', () => pm.expect(pm.response.headers.get('Access-Control-Allow-Origin')).to.eql('http://localhost:4200'));",
+              "pm.test('CORS: credentials allowed', () => pm.expect(pm.response.headers.get('Access-Control-Allow-Credentials')).to.eql('true'));",
+              "const setCookies = pm.response.headers.all().filter(h => h.key.toLowerCase() === 'set-cookie').map(h => h.value);",
+              "const session = setCookies.find(c => c.indexOf('DASH_SESSION=') === 0) || '';",
+              "const xsrf = setCookies.find(c => c.indexOf('XSRF-TOKEN=') === 0) || '';",
+              "pm.test('DASH_SESSION is HttpOnly, SameSite=Lax, path /', () => { pm.expect(session).to.include('HttpOnly'); pm.expect(session).to.include('SameSite=Lax'); pm.expect(session).to.include('Path=/'); });",
+              "pm.test('XSRF-TOKEN is readable by JS (no HttpOnly), path /', () => { pm.expect(xsrf).to.not.be.empty; pm.expect(xsrf).to.not.include('HttpOnly'); pm.expect(xsrf).to.include('Path=/'); });",
+              "pm.collectionVariables.set('xsrf', xsrf.split(';')[0].replace('XSRF-TOKEN=', ''));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "http://localhost:4200",
+            "description": "Simulates the Angular page so CORS headers are returned"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/api/auth/exchange",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "exchange"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"code\": \"{{code}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "3. Exchange the SAME code again -> 401",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('401 invalid_or_expired_code', () => { pm.response.to.have.status(401); pm.expect(pm.response.json().error).to.eql('invalid_or_expired_code'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "http://localhost:4200",
+            "description": "Simulates the Angular page so CORS headers are returned"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/api/auth/exchange",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "exchange"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"code\": \"{{code}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "4. Me (uses cookie)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200, user is bilal', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().username).to.eql('bilal'); });",
+              "pm.test('roles include DASHBOARD_USER', () => pm.expect(pm.response.json().roles).to.include('DASHBOARD_USER'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "http://localhost:4200",
+            "description": "Simulates the Angular page so CORS headers are returned"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/api/auth/me",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Dashboard summary",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 with data', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().regions).to.have.lengthOf(3); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "http://localhost:4200",
+            "description": "Simulates the Angular page so CORS headers are returned"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/api/dashboard/summary",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "api",
+            "dashboard",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "6. Logout WITHOUT XSRF header -> 403",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('403 csrf_token_invalid', () => { pm.response.to.have.status(403); pm.expect(pm.response.json().error).to.eql('csrf_token_invalid'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "http://localhost:4200",
+            "description": "Simulates the Angular page so CORS headers are returned"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/api/auth/logout",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "logout"
+          ]
+        }
+      }
+    },
+    {
+      "name": "7. Logout WITH XSRF header -> 204",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "http://localhost:4200",
+            "description": "Simulates the Angular page so CORS headers are returned"
+          },
+          {
+            "key": "X-XSRF-TOKEN",
+            "value": "{{xsrf}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/api/auth/logout",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "logout"
+          ]
+        }
+      }
+    },
+    {
+      "name": "8. Summary after logout -> 401",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('401 no_session', () => { pm.response.to.have.status(401); pm.expect(pm.response.json().error).to.eql('no_session'); });",
+              "pm.test('401 still carries CORS header (Angular can read it)', () => pm.expect(pm.response.headers.get('Access-Control-Allow-Origin')).to.eql('http://localhost:4200'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "http://localhost:4200",
+            "description": "Simulates the Angular page so CORS headers are returned"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/api/dashboard/summary",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "api",
+            "dashboard",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "9. Get code for asha (VIEWER, no dashboard role)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json();",
+              "pm.test('code is 43 URL-safe characters', () => pm.expect(j.code).to.match(/^[A-Za-z0-9_-]{43}$/));",
+              "pm.collectionVariables.set('code', j.code);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base}}/dev/code?user=asha",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "dev",
+            "code"
+          ],
+          "query": [
+            {
+              "key": "user",
+              "value": "asha"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "10. Exchange asha's code",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 and user returned', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().username).to.be.a('string'); });",
+              "pm.test('CORS: allowed origin is the Angular origin', () => pm.expect(pm.response.headers.get('Access-Control-Allow-Origin')).to.eql('http://localhost:4200'));",
+              "pm.test('CORS: credentials allowed', () => pm.expect(pm.response.headers.get('Access-Control-Allow-Credentials')).to.eql('true'));",
+              "const setCookies = pm.response.headers.all().filter(h => h.key.toLowerCase() === 'set-cookie').map(h => h.value);",
+              "const session = setCookies.find(c => c.indexOf('DASH_SESSION=') === 0) || '';",
+              "const xsrf = setCookies.find(c => c.indexOf('XSRF-TOKEN=') === 0) || '';",
+              "pm.test('DASH_SESSION is HttpOnly, SameSite=Lax, path /', () => { pm.expect(session).to.include('HttpOnly'); pm.expect(session).to.include('SameSite=Lax'); pm.expect(session).to.include('Path=/'); });",
+              "pm.test('XSRF-TOKEN is readable by JS (no HttpOnly), path /', () => { pm.expect(xsrf).to.not.be.empty; pm.expect(xsrf).to.not.include('HttpOnly'); pm.expect(xsrf).to.include('Path=/'); });",
+              "pm.collectionVariables.set('xsrf', xsrf.split(';')[0].replace('XSRF-TOKEN=', ''));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "http://localhost:4200",
+            "description": "Simulates the Angular page so CORS headers are returned"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/api/auth/exchange",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "exchange"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"code\": \"{{code}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "11. Summary as asha -> 403",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('403 no_dashboard_role', () => { pm.response.to.have.status(403); pm.expect(pm.response.json().error).to.eql('no_dashboard_role'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "http://localhost:4200",
+            "description": "Simulates the Angular page so CORS headers are returned"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/api/dashboard/summary",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "api",
+            "dashboard",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "12. Preflight (what the browser sends before the POST)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('preflight allowed without a session', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));",
+              "pm.test('allows POST', () => pm.expect(pm.response.headers.get('Access-Control-Allow-Methods')).to.include('POST'));",
+              "pm.test('allows X-XSRF-TOKEN header', () => pm.expect(pm.response.headers.get('Access-Control-Allow-Headers')).to.include('X-XSRF-TOKEN'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "OPTIONS",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "http://localhost:4200",
+            "description": "Simulates the Angular page so CORS headers are returned"
+          },
+          {
+            "key": "Access-Control-Request-Method",
+            "value": "POST"
+          },
+          {
+            "key": "Access-Control-Request-Headers",
+            "value": "content-type,x-xsrf-token"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/api/auth/exchange",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "exchange"
+          ]
+        }
+      }
+    }
+  ]
+}
