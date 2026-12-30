@@ -459,3 +459,51 @@ export class FourTablesComponent implements OnInit {
 
 
 
+
+import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { interval, Observable } from 'rxjs';
+import { map, startWith, distinctUntilChanged } from 'rxjs/operators';
+import { TokenStore } from './token.store';
+import { AuthService } from './auth.service';
+
+@Component({
+  selector: 'app-session-timer',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <ng-container *ngIf="auth.isLoggedIn() && { s: remaining$ | async } as t">
+      <span class="session-timer" aria-live="off"
+            [class.warn]="t.s <= 120" [class.danger]="t.s <= 60">
+        Session: {{ format(t.s) }}
+      </span>
+
+      <div class="session-warning" role="alert" *ngIf="t.s <= 120 && t.s > 0">
+        Your session ends in {{ format(t.s) }}. Save your work.
+        <button type="button" (click)="auth.logout()">Sign in again</button>
+      </div>
+    </ng-container>
+  `,
+  styles: [`
+    .session-timer { font-variant-numeric: tabular-nums; color: #555; }
+    .session-timer.warn { color: #b26a00; }
+    .session-timer.danger { color: #b00020; font-weight: 600; }
+    .session-warning { background: #fff4e5; border: 1px solid #b26a00; padding: 8px 12px; margin: 8px 0; }
+  `]
+})
+export class SessionTimerComponent {
+  remaining$: Observable<number> = interval(1000).pipe(
+    startWith(0),
+    map(() => this.tokens.remainingSeconds()),
+    distinctUntilChanged()
+  );
+
+  constructor(private tokens: TokenStore, public auth: AuthService) {}
+
+  format(total: number | null): string {
+    if (total === null) { return '--:--'; }
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+}
+
+
